@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Keuangan Pribadi</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f3f6fa; color: #1e293b; padding: 16px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    h1 { font-size: 1.5rem; margin: 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .card { background: #fff; padding: 16px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+    .label { font-size: 0.85rem; color: #64748b; }
+    .value { font-size: 1.4rem; font-weight: 700; margin-top: 6px; }
+    .green { color: #16a34a; }
+    .red { color: #dc2626; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+    input, select, button { padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.95rem; }
+    button { background: #2563eb; color: #fff; border: none; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    .btn-secondary { background: #0f766e; }
+    .btn-secondary:hover { background: #115e59; }
+    .ocr-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid #e2e8f0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #e2e8f0; }
+    .chart-box { max-width: 320px; margin: 0 auto; }
+    .status { font-size: 0.85rem; color: #2563eb; margin-top: 8px; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Dashboard Keuangan Pribadi</h1>
+      <button class="btn-secondary" onclick="muatData()">Refresh Data</button>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="label">Saldo Saat Ini</div>
+        <div class="value" id="saldo">Rp 0</div>
+      </div>
+      <div class="card">
+        <div class="label">Total Pemasukan</div>
+        <div class="value green" id="pemasukan">Rp 0</div>
+      </div>
+      <div class="card">
+        <div class="label">Total Pengeluaran</div>
+        <div class="value red" id="pengeluaran">Rp 0</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="margin-top:0">Catat Transaksi Baru</h3>
+        <form id="trxForm">
+          <select id="tipe" required>
+            <option value="Pengeluaran">Pengeluaran</option>
+            <option value="Pemasukan">Pemasukan</option>
+          </select>
+          <input type="text" id="kategori" placeholder="Kategori (mis. Makan)" required />
+          <input type="number" id="nominal" placeholder="Nominal (mis. 25000)" required />
+          <input type="text" id="catatan" placeholder="Catatan / toko" />
+          <button type="submit">Simpan Transaksi</button>
+        </form>
+
+        <div class="ocr-box">
+          <label class="label" style="width:100%"><strong>Baca Foto Struk (Otomatis Isi Nominal):</strong></label>
+          <input type="file" id="fotoStruk" accept="image/*" />
+          <button type="button" class="btn-secondary" id="btnBacaStruk">Baca Struk</button>
+        </div>
+
+        <div class="status" id="statusMsg"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">Grafik Pengeluaran</h3>
+        <div class="chart-box">
+          <canvas id="expenseChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <h3 style="margin:0">Riwayat Transaksi</h3>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <select id="filterTipe">
+            <option value="Semua">Semua Tipe</option>
+            <option value="Pengeluaran">Pengeluaran</option>
+            <option value="Pemasukan">Pemasukan</option>
+          </select>
+          <input type="text" id="cariTeks" placeholder="Cari kategori / catatan..." />
+        </div>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Tanggal</th>
+              <th>Tipe</th>
+              <th>Kategori</th>
+              <th>Nominal</th>
+              <th>Catatan</th>
+              <th>Sumber</th>
+            </tr>
+          </thead>
+          <tbody id="riwayatBody">
+            <tr><td colspan="6">Memuat data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // GANTI URL DI BAWAH INI DENGAN URL /exec MILIKMU
+    const API_URL = "TEMPEL_URL_EXEC_KAMU_DI_SINI";
+
+    let semuaRiwayat = [];
+    let chartInstance = null;
+    const formatRp = (num) => "Rp " + Number(num || 0).toLocaleString("id-ID");
+
+    function setStatus(msg) {
+      document.getElementById("statusMsg").textContent = msg;
+    }
+
+    async function muatData() {
+      setStatus("Memuat data...");
+      try {
+        const res = await fetch(API_URL);
+        const data = await res.json();
+        document.getElementById("saldo").textContent = formatRp(data.saldo);
+        document.getElementById("pemasukan").textContent = formatRp(data.totalPemasukan);
+        document.getElementById("pengeluaran").textContent = formatRp(data.totalPengeluaran);
+
+        semuaRiwayat = data.riwayat || [];
+        renderTabel();
+        renderChart(semuaRiwayat);
+        setStatus("");
+      } catch (err) {
+        document.getElementById("riwayatBody").innerHTML =
+          `<tr><td colspan="6">Gagal memuat data. Periksa API_URL.</td></tr>`;
+        setStatus("Gagal memuat data dari Google Sheets.");
+      }
+    }
+
+    function renderTabel() {
+      const tipeFilter = document.getElementById("filterTipe").value;
+      const kataKunci = document.getElementById("cariTeks").value.trim().toLowerCase();
+      const tbody = document.getElementById("riwayatBody");
+      tbody.innerHTML = "";
+
+      const tersaring = semuaRiwayat.filter((item) => {
+        const cocokTipe = tipeFilter === "Semua" || item.tipe === tipeFilter;
+        const teksItem = `${item.kategori || ""} ${item.catatan || ""}`.toLowerCase();
+        const cocokCari = !kataKunci || teksItem.includes(kataKunci);
+        return cocokTipe && cocokCari;
+      });
+
+      if (!tersaring.length) {
+        tbody.innerHTML = `<tr><td colspan="6">Tidak ada transaksi yang cocok.</td></tr>`;
+        return;
+      }
+
+      tersaring.forEach((item) => {
+        const tr = document.createElement("tr");
+        const warna = item.tipe === "Pemasukan" ? "green" : "red";
+        tr.innerHTML = `
+          <td>${item.tanggal}</td>
+          <td class="${warna}">${item.tipe}</td>
+          <td>${item.kategori}</td>
+          <td class="${warna}">${formatRp(item.nominal)}</td>
+          <td>${item.catatan}</td>
+          <td>${item.sumber}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderChart(riwayat) {
+      const kategoriMap = {};
+      riwayat.forEach((item) => {
+        if (item.tipe === "Pengeluaran") {
+          const kat = item.kategori || "Lainnya";
+          kategoriMap[kat] = (kategoriMap[kat] || 0) + Number(item.nominal || 0);
+        }
+      });
+
+      const ctx = document.getElementById("expenseChart").getContext("2d");
+      if (chartInstance) chartInstance.destroy();
+      const labels = Object.keys(kategoriMap);
+      const values = Object.values(kategoriMap);
+
+      chartInstance = new Chart(ctx, {
+        type: "doughnut",
+        data: {
+          labels: labels.length ? labels : ["Belum ada pengeluaran"],
+          datasets: [{
+            data: values.length ? values : [1],
+            backgroundColor: ["#ef4444", "#f97316", "#eab308", "#3b82f6", "#8b5cf6", "#10b981"]
+          }]
+        }
+      });
+    }
+
+    function ekstrakNominalDariTeks(teks) {
+      const cocok = teks.match(/\d{1,3}(?:[.,]\d{3})+|\d{4,}/g) || [];
+      let terbesar = 0;
+      for (const item of cocok) {
+        const nilai = Number(item.replace(/[.,]/g, ""));
+        if (nilai >= 500 && nilai <= 100000000 && nilai > terbesar) {
+          terbesar = nilai;
+        }
+      }
+      return terbesar;
+    }
+
+    document.getElementById("btnBacaStruk").addEventListener("click", async () => {
+      const fileInput = document.getElementById("fotoStruk");
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        setStatus("Pilih foto struk terlebih dahulu.");
+        return;
+      }
+
+      setStatus("Sedang membaca foto struk, tunggu sebentar...");
+      try {
+        const hasil = await Tesseract.recognize(file, "eng+ind");
+        const teks = hasil?.data?.text || "";
+        const nominal = ekstrakNominalDariTeks(teks);
+        const barisPertama = teks.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0] || "Struk";
+
+        document.getElementById("tipe").value = "Pengeluaran";
+        if (nominal > 0) document.getElementById("nominal").value = nominal;
+        if (!document.getElementById("kategori").value) document.getElementById("kategori").value = "Belanja";
+        if (!document.getElementById("catatan").value) document.getElementById("catatan").value = barisPertama.slice(0, 35);
+
+        setStatus(nominal > 0
+          ? `Terbaca nominal Rp ${nominal.toLocaleString("id-ID")}. Cek lalu klik Simpan Transaksi.`
+          : "Teks terbaca, tetapi nominal belum jelas. Silakan isi nominal manual lalu klik Simpan."
+        );
+      } catch (err) {
+        setStatus("Gagal membaca foto struk. Coba foto yang lebih terang dan jelas.");
+      }
+    });
+
+    document.getElementById("trxForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setStatus("Menyimpan transaksi...");
+
+      const payload = {
+        tipe: document.getElementById("tipe").value,
+        kategori: document.getElementById("kategori").value,
+        nominal: Number(document.getElementById("nominal").value),
+        catatan: document.getElementById("catatan").value,
+        sumber: "Aplikasi"
+      };
+
+      await fetch(API_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      document.getElementById("trxForm").reset();
+      document.getElementById("fotoStruk").value = "";
+      setStatus("Tersimpan! Memperbarui saldo...");
+      setTimeout(muatData, 1500);
+    });
+
+    document.getElementById("filterTipe").addEventListener("change", renderTabel);
+    document.getElementById("cariTeks").addEventListener("input", renderTabel);
+
+    muatData();
+  </script>
+</body>
+</html>
